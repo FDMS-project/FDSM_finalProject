@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="FDMS.Common/FDMS.Common.csproj" Id="b651571e-40a2-4f88-8b19-303be3c420a9" />
+  <Project Path="FDMS.GroundTerminal.App/FDMS.GroundTerminal.App.csproj" Id="b505a41f-7f0c-45b3-9a96-0da4d7167391" />
+  <Project Path="FDMS.GroundTerminal.Core/FDMS.GroundTerminal.Core.csproj" Id="b2d8ed6b-ddfa-4517-8596-b24a0236b518" />
+  <Project Path="FDMS.Tests/FDMS.Tests.csproj" Id="0219d905-27cd-4071-8a51-3466c698b845" />
+  <Project Path="FDMS.Transmitter.App/FDMS.Transmitter.App.csproj" Id="dfc16a93-37cb-4701-bb6e-5b504f866bdf" />
+  <Project Path="FDMS.Transmitter.Core/FDMS.Transmitter.Core.csproj" Id="bc1555b1-d4f1-4df8-9534-6b6a866c6e81" />
+</Solution>
