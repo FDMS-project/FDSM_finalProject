@@ -11,12 +11,11 @@ namespace FDMS.GroundTerminal.Core
         private readonly SessionStatistics sessionStatistics;
         private readonly Channel<ReceivedTelemetry> packetChannel;
 
+        // Event to notify subscribers when valid telemetry has been processed
+        public event Action<TelemetryPacket, TelemetryRecord>? TelemetryProcessed;
+
         // Constructor to initialize the telemetry processor
-        public TelemetryProcessor(
-            IChecksumCalculator checksumCalculator,
-            ITelemetryRepository telemetryRepository,
-            SessionStatistics sessionStatistics,
-            Channel<ReceivedTelemetry> packetChannel)
+        public TelemetryProcessor(IChecksumCalculator checksumCalculator, ITelemetryRepository telemetryRepository, SessionStatistics sessionStatistics, Channel<ReceivedTelemetry> packetChannel)
         {
             this.checksumCalculator = checksumCalculator;
             this.telemetryRepository = telemetryRepository;
@@ -43,9 +42,14 @@ namespace FDMS.GroundTerminal.Core
 
                         sessionStatistics.RecordGoodPacket();
 
-                        sessionStatistics.AddConnectedAircraft(receivedTelemetry.Packet.TailNumber);
-
                         sessionStatistics.UpdateLastPacketNumber(receivedTelemetry.Packet.TailNumber, receivedTelemetry.Packet.SequenceNumber);
+                        
+                        Action<TelemetryPacket, TelemetryRecord>? handler = TelemetryProcessed;
+
+                        if (handler != null)
+                        {
+                            handler(receivedTelemetry.Packet, record);
+                        }
                     }
                     else
                     {
