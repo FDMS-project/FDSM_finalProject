@@ -9,11 +9,11 @@ namespace FDMS.GroundTerminal.Core
     public class TelemetryListener
     {
         private readonly TcpListener tcpListener;
-        private readonly Channel<TelemetryPacket> packetChannel;
+        private readonly Channel<ReceivedTelemetry> packetChannel;
         private bool isListening = false;
 
         // Constructor to initialize the listener with a network port and packet channel
-        public TelemetryListener(int port, Channel<TelemetryPacket> packetChannel)
+        public TelemetryListener(int port, Channel<ReceivedTelemetry> packetChannel)
         {
             tcpListener = new TcpListener(IPAddress.Any, port);
             this.packetChannel = packetChannel;
@@ -29,8 +29,7 @@ namespace FDMS.GroundTerminal.Core
             {
                 TcpClient client = await tcpListener.AcceptTcpClientAsync();
 
-                // Start handling this client without waiting for it to finish.
-                // "_" discards the returned Task so the listener can accept multiple transmitters.
+                // Start handling this client without waiting for it to finish
                 _ = HandleClientAsync(client);
             }
         }
@@ -50,10 +49,28 @@ namespace FDMS.GroundTerminal.Core
                     {
                         bool isPacketValid = PacketSerializer.TryParse(packetData, out TelemetryPacket? packet);
 
-                        if (isPacketValid && packet != null)
+                        string sourceEndpoint = string.Empty;
+
+                        if (client.Client.RemoteEndPoint != null)
                         {
-                            await packetChannel.Writer.WriteAsync(packet);
+                            string? endpointText = client.Client.RemoteEndPoint.ToString();
+
+                            if (endpointText != null)
+                            {
+                                sourceEndpoint = endpointText;
+                            }
                         }
+
+                        string parseError = string.Empty;
+
+                        if (!isPacketValid)
+                        {
+                            parseError = "Packet format is invalid";
+                        }
+
+                        ReceivedTelemetry receivedTelemetry = new ReceivedTelemetry(packetData, packet, sourceEndpoint, parseError);
+
+                        await packetChannel.Writer.WriteAsync(receivedTelemetry);
                     }
                 }
             }

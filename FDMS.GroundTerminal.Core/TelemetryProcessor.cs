@@ -7,31 +7,58 @@ namespace FDMS.GroundTerminal.Core
     public class TelemetryProcessor
     {
         private readonly IChecksumCalculator checksumCalculator;
-        private readonly Channel<TelemetryPacket> packetChannel;
+        private readonly ITelemetryRepository telemetryRepository;
+        private readonly SessionStatistics sessionStatistics;
+        private readonly Channel<ReceivedTelemetry> packetChannel;
 
         // Constructor to initialize the telemetry processor
-        public TelemetryProcessor(IChecksumCalculator checksumCalculator, Channel<TelemetryPacket> packetChannel)
+        public TelemetryProcessor(
+            IChecksumCalculator checksumCalculator,
+            ITelemetryRepository telemetryRepository,
+            SessionStatistics sessionStatistics,
+            Channel<ReceivedTelemetry> packetChannel)
         {
             this.checksumCalculator = checksumCalculator;
+            this.telemetryRepository = telemetryRepository;
+            this.sessionStatistics = sessionStatistics;
             this.packetChannel = packetChannel;
         }
 
-        // Processes telemetry packets from the packet channel
+        // Processes telemetry messages from the packet channel
         public async Task ProcessPacketsAsync()
         {
             while (await packetChannel.Reader.WaitToReadAsync())
             {
-                TelemetryPacket packet = await packetChannel.Reader.ReadAsync();
+                ReceivedTelemetry receivedTelemetry = await packetChannel.Reader.ReadAsync();
 
-                bool isValid = TryValidatePacket(packet, out TelemetryRecord? record, out string reason);
+                sessionStatistics.RecordReceivedPacket();
 
-                if (isValid && record != null)
+                if (receivedTelemetry.Packet != null)
                 {
-                    // Good packet handling will be added during integration
+                    bool isValid = TryValidatePacket(receivedTelemetry.Packet, out TelemetryRecord? record, out string reason);
+
+                    if (isValid && record != null)
+                    {
+                        await telemetryRepository.SaveTelemetryAsync(receivedTelemetry.Packet.TailNumber, receivedTelemetry.Packet.SequenceNumber, record);
+
+                        sessionStatistics.RecordGoodPacket();
+
+                        sessionStatistics.AddConnectedAircraft(receivedTelemetry.Packet.TailNumber);
+
+                        sessionStatistics.UpdateLastPacketNumber(receivedTelemetry.Packet.TailNumber, receivedTelemetry.Packet.SequenceNumber);
+                    }
+                    else
+                    {
+                        await telemetryRepository.SaveErrorPacketAsync(receivedTelemetry.RawPacket, receivedTelemetry.SourceEndpoint, reason);
+
+                        sessionStatistics.RecordBadPacket();
+                    }
                 }
                 else
                 {
-                    // Bad packet handling will be added during integration
+                    await telemetryRepository.SaveErrorPacketAsync(receivedTelemetry.RawPacket, receivedTelemetry.SourceEndpoint, receivedTelemetry.ParseError);
+
+                    sessionStatistics.RecordBadPacket();
                 }
             }
         }
