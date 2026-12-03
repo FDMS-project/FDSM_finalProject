@@ -1,0 +1,209 @@
+﻿using FDMS.Common;
+using FDMS.GroundTerminal.Core;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Threading.Channels;
+
+namespace FDMS.Tests
+{
+    // Tests for ground terminal telemetry processing
+    [TestClass]
+    public class TelemetryProcessorTests
+    {
+        // Tests that a valid packet is saved and counted as good
+        [TestMethod]
+        public async Task ProcessValidPacket_SavesTelemetryAndUpdatesStatistics()
+        {
+            FakeTelemetryRepository repository = new FakeTelemetryRepository();
+
+            SessionStatistics statistics = new SessionStatistics();
+
+            Channel<ReceivedTelemetry> channel = Channel.CreateUnbounded<ReceivedTelemetry>();
+
+            TelemetryProcessor processor = new TelemetryProcessor(repository, statistics, channel);
+
+            string data = "2026-12-03,12:00:00,0.1,0.2,0.3,100,1124.106079,0.022695,0.001006";
+
+            TelemetryPacket packet = new TelemetryPacket("C-CHEW", 1, data, 374);
+
+            ReceivedTelemetry receivedTelemetry = new ReceivedTelemetry("C-CHEW;1;" + data + ";374", packet, "127.0.0.1:5000", string.Empty);
+
+            bool eventRaised = false;
+
+            processor.TelemetryProcessed += (processedPacket, processedRecord) => { eventRaised = true; };
+
+            await channel.Writer.WriteAsync(receivedTelemetry);
+
+            channel.Writer.Complete();
+
+            await processor.ProcessPacketsAsync();
+
+            Assert.AreEqual(1, repository.TelemetrySaveCount);
+
+            Assert.AreEqual(0, repository.ErrorSaveCount);
+
+            Assert.AreEqual("C-CHEW", repository.SavedTailNumber);
+
+            Assert.AreEqual((uint)1, repository.SavedSequenceNumber);
+
+            Assert.AreEqual(1, statistics.ReceivedPackets);
+
+            Assert.AreEqual(1, statistics.GoodPackets);
+
+            Assert.AreEqual(0, statistics.BadPackets);
+
+            bool found = statistics.TryGetLastPacketNumber("C-CHEW", out uint sequenceNumber);
+
+            Assert.IsTrue(found);
+
+            Assert.AreEqual((uint)1, sequenceNumber);
+
+            Assert.IsTrue(eventRaised);
+        }
+
+        // Tests that an invalid packet is saved as an error
+        [TestMethod]
+        public async Task ProcessInvalidPacket_SavesErrorAndUpdatesStatistics()
+        {
+            FakeTelemetryRepository repository = new FakeTelemetryRepository();
+
+            SessionStatistics statistics = new SessionStatistics();
+
+            Channel<ReceivedTelemetry> channel = Channel.CreateUnbounded<ReceivedTelemetry>();
+
+            TelemetryProcessor processor = new TelemetryProcessor(repository, statistics, channel);
+
+            ReceivedTelemetry receivedTelemetry = new ReceivedTelemetry("broken packet", null, "127.0.0.1:5000", "Packet does not contain exactly four fields");
+
+            await channel.Writer.WriteAsync(receivedTelemetry);
+
+            channel.Writer.Complete();
+
+            await processor.ProcessPacketsAsync();
+
+            Assert.AreEqual(0, repository.TelemetrySaveCount);
+
+            Assert.AreEqual(1, repository.ErrorSaveCount);
+
+            Assert.AreEqual("broken packet", repository.SavedRawPacket);
+
+            Assert.AreEqual("127.0.0.1:5000", repository.SavedSourceEndpoint);
+
+            Assert.AreEqual("Packet does not contain exactly four fields", repository.SavedErrorReason);
+
+            Assert.AreEqual(1, statistics.ReceivedPackets);
+
+            Assert.AreEqual(0, statistics.GoodPackets);
+
+            Assert.AreEqual(1, statistics.BadPackets);
+        }
+
+        // Tests that unreadable telemetry data is saved as an error
+        [TestMethod]
+        public async Task ProcessUnreadableTelemetry_SavesError()
+        {
+            FakeTelemetryRepository repository = new FakeTelemetryRepository();
+
+            SessionStatistics statistics = new SessionStatistics();
+
+            Channel<ReceivedTelemetry> channel = Channel.CreateUnbounded<ReceivedTelemetry>();
+
+            TelemetryProcessor processor = new TelemetryProcessor(repository, statistics, channel);
+
+            TelemetryPacket packet = new TelemetryPacket("C-CHEW", 2, "invalid telemetry data", 0);
+
+            ReceivedTelemetry receivedTelemetry = new ReceivedTelemetry("C-CHEW;2;invalid telemetry data;0", packet, "127.0.0.1:5000", string.Empty);
+
+            await channel.Writer.WriteAsync(receivedTelemetry);
+
+            channel.Writer.Complete();
+
+            await processor.ProcessPacketsAsync();
+
+            Assert.AreEqual(0, repository.TelemetrySaveCount);
+
+            Assert.AreEqual(1, repository.ErrorSaveCount);
+
+            Assert.AreEqual("Telemetry data could not be read", repository.SavedErrorReason);
+
+            Assert.AreEqual(1, statistics.ReceivedPackets);
+
+            Assert.AreEqual(0, statistics.GoodPackets);
+
+            Assert.AreEqual(1, statistics.BadPackets);
+        }
+
+        // Simple fake repository used only by these unit tests
+        private class FakeTelemetryRepository : ITelemetryRepository
+        {
+            public int TelemetrySaveCount
+            {
+                get;
+                private set;
+            }
+
+            public int ErrorSaveCount
+            {
+                get;
+                private set;
+            }
+
+            public string SavedTailNumber
+            {
+                get;
+                private set;
+            } = string.Empty;
+
+            public uint SavedSequenceNumber
+            {
+                get;
+                private set;
+            }
+
+            public string SavedRawPacket
+            {
+                get;
+                private set;
+            } = string.Empty;
+
+            public string SavedSourceEndpoint
+            {
+                get;
+                private set;
+            } = string.Empty;
+
+            public string SavedErrorReason
+            {
+                get;
+                private set;
+            } = string.Empty;
+
+            public Task SaveTelemetryAsync(string tailNumber, uint sequenceNumber, TelemetryRecord record)
+            {
+                TelemetrySaveCount++;
+
+                SavedTailNumber = tailNumber;
+                SavedSequenceNumber = sequenceNumber;
+
+                return Task.CompletedTask;
+            }
+
+            public Task SaveErrorPacketAsync(string rawPacket, string sourceEndpoint, string reason)
+            {
+                ErrorSaveCount++;
+
+                SavedRawPacket = rawPacket;
+                SavedSourceEndpoint = sourceEndpoint;
+                SavedErrorReason = reason;
+
+                return Task.CompletedTask;
+            }
+
+            public Task<List<TelemetryRow>> SearchAsync(SearchCriteria criteria)
+            {
+                List<TelemetryRow> results = new List<TelemetryRow>();
+
+                return Task.FromResult(results);
+            }
+        }
+    }
+}
