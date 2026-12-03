@@ -109,7 +109,12 @@ namespace FDMS.Common
             bool isValid = false;
             record = null;
 
-            string[] dataFields = data.Split(',');
+            string[] dataFields = data.Split(',', StringSplitOptions.TrimEntries);
+
+            if (dataFields.Length == 10 && dataFields[9] == string.Empty)
+            {
+                Array.Resize(ref dataFields, 9);
+            }
 
             if (dataFields.Length == 9)
             {
