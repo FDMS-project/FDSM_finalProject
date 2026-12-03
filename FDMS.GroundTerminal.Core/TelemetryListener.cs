@@ -102,6 +102,14 @@ namespace FDMS.GroundTerminal.Core
                     }
                 }
             }
+            catch (IOException)
+            {
+                // Client connection ended unexpectedly
+            }
+            catch (SocketException)
+            {
+                // Client socket connection ended unexpectedly
+            }
             finally
             {
                 if (tailNumber != string.Empty)

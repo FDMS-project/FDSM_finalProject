@@ -12,39 +12,11 @@ namespace FDMS.Common
 
             string checksum = packet.Checksum.ToString(CultureInfo.InvariantCulture);
 
-            string packetData = $"{packet.TailNumber};{sequenceNumber};{packet.Data};{checksum}";
+            string separator = SharedSettings.PacketFieldSeparator.ToString();
+
+            string packetData = $"{packet.TailNumber}{separator}{sequenceNumber}{separator}{packet.Data}{separator}{checksum}";
 
             return packetData;
-        }
-
-        // Parses the basic packet fields
-        public static bool TryParse(string packetData, out TelemetryPacket? packet)
-        {
-            bool isValid = false;
-            packet = null;
-
-            string cleanPacketData = packetData.TrimEnd('\r', '\n');
-
-            string[] packetFields = cleanPacketData.Split(';');
-
-            if (packetFields.Length == 4)
-            {
-                string tailNumber = packetFields[0];
-                string data = packetFields[2];
-
-                bool isSequenceValid = uint.TryParse(packetFields[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint sequenceNumber);
-
-                bool isChecksumValid = int.TryParse(packetFields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int checksum);
-
-                if (isSequenceValid && isChecksumValid)
-                {
-                    packet = new TelemetryPacket(tailNumber, sequenceNumber, data, checksum);
-
-                    isValid = true;
-                }
-            }
-
-            return isValid;
         }
 
         // Parses and validates all values in a telemetry packet
@@ -56,7 +28,7 @@ namespace FDMS.Common
 
             string cleanPacketData = packetData.TrimEnd('\r', '\n');
 
-            string[] packetFields = cleanPacketData.Split(';');
+            string[] packetFields = cleanPacketData.Split(SharedSettings.PacketFieldSeparator);
 
             if (packetFields.Length != 4)
             {
