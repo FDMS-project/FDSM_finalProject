@@ -2,13 +2,22 @@
 
 namespace FDMS.GroundTerminal.Core
 {
-    // Interface for storing and searching telemetry data
+    // Interface for telemetry database operations
     public interface ITelemetryRepository
     {
-        Task SaveTelemetryAsync(string tailNumber, uint sequenceNumber, TelemetryRecord record);
+        Task SaveTelemetryAsync(
+            string tailNumber,
+            uint sequenceNumber,
+            TelemetryRecord record);
 
-        Task SaveErrorPacketAsync(string rawPacket, string sourceEndpoint, string reason);
+        Task SaveErrorPacketAsync(
+            string rawPacket,
+            string sourceEndpoint,
+            string reason);
 
-        Task<List<TelemetryRow>> SearchAsync(SearchCriteria criteria);
+        Task<List<TelemetryRow>> SearchAsync(
+            SearchCriteria criteria);
+
+        Task<List<string>> GetTailNumbersAsync();
     }
 }
