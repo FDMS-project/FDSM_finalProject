@@ -11,14 +11,17 @@ namespace FDMS.GroundTerminal.Core
         private readonly TcpListener tcpListener;
         private readonly Channel<ReceivedTelemetry> packetChannel;
         private readonly SessionStatistics sessionStatistics;
+        private readonly IChecksumCalculator checksumCalculator;
+
         private bool isListening = false;
 
         // Constructor to initialize the listener with a network port and packet channel
-        public TelemetryListener(int port, Channel<ReceivedTelemetry> packetChannel, SessionStatistics sessionStatistics)
+        public TelemetryListener(int port, Channel<ReceivedTelemetry> packetChannel, SessionStatistics sessionStatistics, IChecksumCalculator checksumCalculator)
         {
             tcpListener = new TcpListener(IPAddress.Any, port);
             this.packetChannel = packetChannel;
             this.sessionStatistics = sessionStatistics;
+            this.checksumCalculator = checksumCalculator;
         }
 
         // Starts listening for transmitter connections
@@ -31,7 +34,8 @@ namespace FDMS.GroundTerminal.Core
             {
                 try
                 {
-                    TcpClient client = await tcpListener.AcceptTcpClientAsync();
+                    TcpClient client =
+                        await tcpListener.AcceptTcpClientAsync();
 
                     // Start handling this client without waiting for it to finish
                     _ = HandleClientAsync(client);
@@ -70,7 +74,7 @@ namespace FDMS.GroundTerminal.Core
 
                         while ((packetData = await reader.ReadLineAsync()) != null)
                         {
-                            bool isPacketValid = PacketSerializer.TryParse(packetData, out TelemetryPacket? packet);
+                            bool isPacketValid = PacketSerializer.TryParse(packetData, checksumCalculator, out TelemetryPacket? packet, out string parseError);
 
                             string sourceEndpoint = string.Empty;
 
@@ -84,14 +88,7 @@ namespace FDMS.GroundTerminal.Core
                                 }
                             }
 
-                            string parseError = string.Empty;
-
-                            if (!isPacketValid)
-                            {
-                                parseError = "Packet format is invalid";
-                            }
-
-                            if (packet != null && tailNumber == string.Empty)
+                            if (isPacketValid && packet != null && tailNumber == string.Empty)
                             {
                                 tailNumber = packet.TailNumber;
 
