@@ -411,7 +411,7 @@ namespace FDMS.Tests
 
                 if (SaveAttemptCount == 1)
                 {
-                    throw new Exception(
+                    throw new DatabaseUnavailableException(
                         "Temporary database failure");
                 }
 

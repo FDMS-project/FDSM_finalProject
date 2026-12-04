@@ -107,7 +107,7 @@ namespace FDMS.GroundTerminal.Core
 
                     isSaved = true;
                 }
-                catch (Exception)
+                catch (DatabaseUnavailableException)
                 {
                     await Task.Delay(
                         DatabaseRetryDelayMilliseconds);
@@ -134,7 +134,7 @@ namespace FDMS.GroundTerminal.Core
 
                     isSaved = true;
                 }
-                catch (Exception)
+                catch (DatabaseUnavailableException)
                 {
                     await Task.Delay(
                         DatabaseRetryDelayMilliseconds);
