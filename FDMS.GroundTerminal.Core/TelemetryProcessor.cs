@@ -34,36 +34,48 @@ namespace FDMS.GroundTerminal.Core
                 ReceivedTelemetry receivedTelemetry =
                     await packetChannel.Reader.ReadAsync();
 
-                sessionStatistics.RecordReceivedPacket();
-
-                if (receivedTelemetry.Packet != null)
+                try
                 {
-                    bool isDataValid =
-                        TelemetryRecord.TryParse(
-                            receivedTelemetry.Packet.Data,
-                            out TelemetryRecord? record);
+                    sessionStatistics.RecordReceivedPacket();
 
-                    if (isDataValid && record != null)
+                    if (receivedTelemetry.Packet != null)
                     {
-                        await SaveTelemetryWithRecoveryAsync(
-                            receivedTelemetry.Packet.TailNumber,
-                            receivedTelemetry.Packet.SequenceNumber,
-                            record);
+                        bool isDataValid =
+                            TelemetryRecord.TryParse(
+                                receivedTelemetry.Packet.Data,
+                                out TelemetryRecord? record);
 
-                        sessionStatistics.RecordGoodPacket();
-
-                        sessionStatistics.UpdateLastPacketNumber(
-                            receivedTelemetry.Packet.TailNumber,
-                            receivedTelemetry.Packet.SequenceNumber);
-
-                        Action<TelemetryPacket, TelemetryRecord>? handler =
-                            TelemetryProcessed;
-
-                        if (handler != null)
+                        if (isDataValid && record != null)
                         {
-                            handler(
-                                receivedTelemetry.Packet,
+                            await SaveTelemetryWithRecoveryAsync(
+                                receivedTelemetry.Packet.TailNumber,
+                                receivedTelemetry.Packet.SequenceNumber,
                                 record);
+
+                            sessionStatistics.RecordGoodPacket();
+
+                            sessionStatistics.UpdateLastPacketNumber(
+                                receivedTelemetry.Packet.TailNumber,
+                                receivedTelemetry.Packet.SequenceNumber);
+
+                            Action<TelemetryPacket, TelemetryRecord>? handler =
+                                TelemetryProcessed;
+
+                            if (handler != null)
+                            {
+                                handler(
+                                    receivedTelemetry.Packet,
+                                    record);
+                            }
+                        }
+                        else
+                        {
+                            await SaveErrorPacketWithRecoveryAsync(
+                                receivedTelemetry.RawPacket,
+                                receivedTelemetry.SourceEndpoint,
+                                "Telemetry data could not be read");
+
+                            sessionStatistics.RecordBadPacket();
                         }
                     }
                     else
@@ -71,19 +83,14 @@ namespace FDMS.GroundTerminal.Core
                         await SaveErrorPacketWithRecoveryAsync(
                             receivedTelemetry.RawPacket,
                             receivedTelemetry.SourceEndpoint,
-                            "Telemetry data could not be read");
+                            receivedTelemetry.ParseError);
 
                         sessionStatistics.RecordBadPacket();
                     }
                 }
-                else
+                catch (Exception)
                 {
-                    await SaveErrorPacketWithRecoveryAsync(
-                        receivedTelemetry.RawPacket,
-                        receivedTelemetry.SourceEndpoint,
-                        receivedTelemetry.ParseError);
-
-                    sessionStatistics.RecordBadPacket();
+                    // Skip this packet and continue processing the next packet
                 }
             }
         }
