@@ -13,10 +13,4 @@
     <ProjectReference Include="..\FDMS.GroundTerminal.Core\FDMS.GroundTerminal.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Modes\" />
-    <Folder Include="Fakes\" />
-    <Folder Include="Services\" />
-  </ItemGroup>
-
 </Project>
