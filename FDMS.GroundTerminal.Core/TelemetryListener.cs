@@ -9,19 +9,14 @@ namespace FDMS.GroundTerminal.Core
     public class TelemetryListener
     {
         private readonly TcpListener tcpListener;
-        private readonly Channel<ReceivedTelemetry> packetChannel;
-        private readonly SessionStatistics sessionStatistics;
-        private readonly IChecksumCalculator checksumCalculator;
-
+        private readonly Channel<TelemetryPacket> packetChannel;
         private bool isListening = false;
 
         // Constructor to initialize the listener with a network port and packet channel
-        public TelemetryListener(int port, Channel<ReceivedTelemetry> packetChannel, SessionStatistics sessionStatistics, IChecksumCalculator checksumCalculator)
+        public TelemetryListener(int port, Channel<TelemetryPacket> packetChannel)
         {
             tcpListener = new TcpListener(IPAddress.Any, port);
             this.packetChannel = packetChannel;
-            this.sessionStatistics = sessionStatistics;
-            this.checksumCalculator = checksumCalculator;
         }
 
         // Starts listening for transmitter connections
@@ -32,89 +27,34 @@ namespace FDMS.GroundTerminal.Core
 
             while (isListening)
             {
-                try
-                {
-                    TcpClient client =
-                        await tcpListener.AcceptTcpClientAsync();
+                TcpClient client = await tcpListener.AcceptTcpClientAsync();
 
-                    // Start handling this client without waiting for it to finish
-                    _ = HandleClientAsync(client);
-                }
-                catch (SocketException)
-                {
-                    if (isListening)
-                    {
-                        throw;
-                    }
-                }
-                catch (ObjectDisposedException)
-                {
-                    if (isListening)
-                    {
-                        throw;
-                    }
-                }
+                // Start handling this client without waiting for it to finish.
+                // "_" discards the returned Task so the listener can accept multiple transmitters.
+                _ = HandleClientAsync(client);
             }
         }
 
         // Handles one connected transmitter
         private async Task HandleClientAsync(TcpClient client)
         {
-            string tailNumber = string.Empty;
-
-            try
+            using (client)
             {
-                using (client)
+                NetworkStream networkStream = client.GetStream();
+
+                using (StreamReader reader = new StreamReader(networkStream))
                 {
-                    NetworkStream networkStream = client.GetStream();
+                    string? packetData = null;
 
-                    using (StreamReader reader = new StreamReader(networkStream))
+                    while ((packetData = await reader.ReadLineAsync()) != null)
                     {
-                        string? packetData = null;
+                        bool isPacketValid = PacketSerializer.TryParse(packetData, out TelemetryPacket? packet);
 
-                        while ((packetData = await reader.ReadLineAsync()) != null)
+                        if (isPacketValid && packet != null)
                         {
-                            bool isPacketValid = PacketSerializer.TryParse(packetData, checksumCalculator, out TelemetryPacket? packet, out string parseError);
-
-                            string sourceEndpoint = string.Empty;
-
-                            if (client.Client.RemoteEndPoint != null)
-                            {
-                                string? endpointText = client.Client.RemoteEndPoint.ToString();
-
-                                if (endpointText != null)
-                                {
-                                    sourceEndpoint = endpointText;
-                                }
-                            }
-
-                            if (isPacketValid && packet != null && tailNumber == string.Empty)
-                            {
-                                tailNumber = packet.TailNumber;
-
-                                sessionStatistics.AddConnectedAircraft(tailNumber);
-                            }
-
-                            ReceivedTelemetry receivedTelemetry = new ReceivedTelemetry(packetData, packet, sourceEndpoint, parseError);
-
-                            await packetChannel.Writer.WriteAsync(receivedTelemetry);
+                            await packetChannel.Writer.WriteAsync(packet);
                         }
                     }
-                }
-            }
-            catch (IOException)
-            {
-                // Client connection ended unexpectedly
-            }
-            catch (SocketException)
-            {
-                // Client socket connection ended unexpectedly
-            }
-            finally
-            {
-                if (tailNumber != string.Empty)
-                {
-                    sessionStatistics.RemoveConnectedAircraft(tailNumber);
                 }
             }
         }
