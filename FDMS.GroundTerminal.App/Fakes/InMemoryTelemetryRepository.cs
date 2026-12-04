@@ -4,9 +4,8 @@
  * PROGRAMMER    : Ritik Vyas
  * FIRST VERSION : 2026-12-03
  * DESCRIPTION   :
- *   Stand-in database kept in memory. It implements Donggyu's
- *   ITelemetryRepository so the GUI works before Ngoc Hai's
- *   SqlTelemetryRepository is ready. Also used by the unit tests.
+ *   Stand-in database kept in memory. It implements ITelemetryRepository 
+ *   so the GUI works before SqlTelemetryRepository is ready
  */
 
 using FDMS.Common;
@@ -21,7 +20,7 @@ namespace FDMS.GroundTerminal.App.Fakes
      */
     public class InMemoryTelemetryRepository : ITelemetryRepository
     {
-        private const int SEARCH_RESULT_LIMIT = 100;     // M1 section 4.7: up to 100 rows
+        private const int SEARCH_RESULT_LIMIT = 100;
 
         private readonly List<TelemetryRow> rows = new List<TelemetryRow>();
         private readonly List<string> errorPackets = new List<string>();
