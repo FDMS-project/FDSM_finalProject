@@ -11,6 +11,9 @@ namespace FDMS.GroundTerminal.Data
         private readonly string connectionString;
         private const int MaxAttempts = 3;
 
+        // Overrides DateTime.Now for StoredAt — set in tests to produce a predictable timestamp
+        internal DateTime? StoredAtOverride { get; set; }
+
         // Constructor to initialize the repository with a connection string
         public SqlTelemetryRepository(string connectionString)
         {
@@ -32,7 +35,7 @@ namespace FDMS.GroundTerminal.Data
                 return;
             }
 
-            DateTime storedAt = DateTime.Now;
+            DateTime storedAt = StoredAtOverride ?? DateTime.Now;
             DateTime telemetryTime = record.Date.ToDateTime(record.Time);
 
             int attempt = 0;
