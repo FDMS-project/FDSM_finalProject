@@ -6,6 +6,7 @@
  * DESCRIPTION   :
  *   Stand-in database kept in memory. It implements ITelemetryRepository 
  *   so the GUI works before SqlTelemetryRepository is ready
+ *   Rows with the same plane time are kept in the order they were saved
  */
 
 using FDMS.Common;
@@ -78,7 +79,8 @@ namespace FDMS.GroundTerminal.App.Fakes
         /*
          * METHOD      : SearchAsync
          * DESCRIPTION : Finds rows for one plane between two times, oldest first,
-         *               up to SEARCH_RESULT_LIMIT rows.
+         *               up to SEARCH_RESULT_LIMIT rows. Rows with the same plane
+         *               time are kept in the order they were saved.
          * PARAMETERS  : SearchCriteria criteria : tail number and time range to search for
          * RETURNS     : Task<List<TelemetryRow>> : the matching rows
          */
@@ -99,7 +101,17 @@ namespace FDMS.GroundTerminal.App.Fakes
                 }
             }
 
-            results.Sort((firstRow, secondRow) => firstRow.TelemetryTime.CompareTo(secondRow.TelemetryTime));
+            results.Sort((firstRow, secondRow) =>
+            {
+                int compareResult = firstRow.TelemetryTime.CompareTo(secondRow.TelemetryTime);
+
+                if (compareResult == 0)
+                {
+                    compareResult = firstRow.StoredAt.CompareTo(secondRow.StoredAt);
+                }
+
+                return compareResult;
+            });
 
             if (results.Count > SEARCH_RESULT_LIMIT)
             {
