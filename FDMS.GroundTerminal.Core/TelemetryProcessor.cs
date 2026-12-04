@@ -6,65 +6,147 @@ namespace FDMS.GroundTerminal.Core
     // Class to process telemetry packets received by the ground terminal
     public class TelemetryProcessor
     {
-        private readonly IChecksumCalculator checksumCalculator;
-        private readonly Channel<TelemetryPacket> packetChannel;
+        private readonly ITelemetryRepository telemetryRepository;
+        private readonly SessionStatistics sessionStatistics;
+        private readonly Channel<ReceivedTelemetry> packetChannel;
+
+        private const int DatabaseRetryDelayMilliseconds = 1000;
+
+        // Event to notify subscribers when valid telemetry has been processed
+        public event Action<TelemetryPacket, TelemetryRecord>? TelemetryProcessed;
 
         // Constructor to initialize the telemetry processor
-        public TelemetryProcessor(IChecksumCalculator checksumCalculator, Channel<TelemetryPacket> packetChannel)
+        public TelemetryProcessor(
+            ITelemetryRepository telemetryRepository,
+            SessionStatistics sessionStatistics,
+            Channel<ReceivedTelemetry> packetChannel)
         {
-            this.checksumCalculator = checksumCalculator;
+            this.telemetryRepository = telemetryRepository;
+            this.sessionStatistics = sessionStatistics;
             this.packetChannel = packetChannel;
         }
 
-        // Processes telemetry packets from the packet channel
+        // Processes telemetry messages from the packet channel
         public async Task ProcessPacketsAsync()
         {
             while (await packetChannel.Reader.WaitToReadAsync())
             {
-                TelemetryPacket packet = await packetChannel.Reader.ReadAsync();
+                ReceivedTelemetry receivedTelemetry =
+                    await packetChannel.Reader.ReadAsync();
 
-                bool isValid = TryValidatePacket(packet, out TelemetryRecord? record, out string reason);
-
-                if (isValid && record != null)
+                try
                 {
-                    // Good packet handling will be added during integration
+                    sessionStatistics.RecordReceivedPacket();
+
+                    if (receivedTelemetry.Packet != null)
+                    {
+                        bool isDataValid =
+                            TelemetryRecord.TryParse(
+                                receivedTelemetry.Packet.Data,
+                                out TelemetryRecord? record);
+
+                        if (isDataValid && record != null)
+                        {
+                            await SaveTelemetryWithRecoveryAsync(
+                                receivedTelemetry.Packet.TailNumber,
+                                receivedTelemetry.Packet.SequenceNumber,
+                                record);
+
+                            sessionStatistics.RecordGoodPacket();
+
+                            sessionStatistics.UpdateLastPacketNumber(
+                                receivedTelemetry.Packet.TailNumber,
+                                receivedTelemetry.Packet.SequenceNumber);
+
+                            Action<TelemetryPacket, TelemetryRecord>? handler =
+                                TelemetryProcessed;
+
+                            if (handler != null)
+                            {
+                                handler(
+                                    receivedTelemetry.Packet,
+                                    record);
+                            }
+                        }
+                        else
+                        {
+                            await SaveErrorPacketWithRecoveryAsync(
+                                receivedTelemetry.RawPacket,
+                                receivedTelemetry.SourceEndpoint,
+                                "Telemetry data could not be read");
+
+                            sessionStatistics.RecordBadPacket();
+                        }
+                    }
+                    else
+                    {
+                        await SaveErrorPacketWithRecoveryAsync(
+                            receivedTelemetry.RawPacket,
+                            receivedTelemetry.SourceEndpoint,
+                            receivedTelemetry.ParseError);
+
+                        sessionStatistics.RecordBadPacket();
+                    }
                 }
-                else
+                catch (Exception)
                 {
-                    // Bad packet handling will be added during integration
+                    // Skip this packet and continue processing the next packet
                 }
             }
         }
 
-        // Validates the telemetry data and checksum in a received packet
-        public bool TryValidatePacket(TelemetryPacket packet, out TelemetryRecord? record, out string reason)
+        // Keeps retrying a valid packet until the database save succeeds
+        private async Task SaveTelemetryWithRecoveryAsync(
+            string tailNumber,
+            uint sequenceNumber,
+            TelemetryRecord record)
         {
-            bool isValid = false;
-            record = null;
-            reason = string.Empty;
+            bool isSaved = false;
 
-            bool isDataValid = TelemetryRecord.TryParse(packet.Data, out TelemetryRecord? parsedRecord);
-
-            if (isDataValid && parsedRecord != null)
+            while (!isSaved)
             {
-                int calculatedChecksum = checksumCalculator.Calculate(parsedRecord);
+                try
+                {
+                    await telemetryRepository.SaveTelemetryAsync(
+                        tailNumber,
+                        sequenceNumber,
+                        record);
 
-                if (calculatedChecksum == packet.Checksum)
-                {
-                    record = parsedRecord;
-                    isValid = true;
+                    isSaved = true;
                 }
-                else
+                catch (DatabaseUnavailableException)
                 {
-                    reason = $"Checksum mismatch (got {packet.Checksum}, expected {calculatedChecksum})";
+                    await Task.Delay(
+                        DatabaseRetryDelayMilliseconds);
                 }
             }
-            else
-            {
-                reason = "Telemetry data does not contain nine readable values";
-            }
+        }
 
-            return isValid;
+        // Keeps retrying an error packet until the database save succeeds
+        private async Task SaveErrorPacketWithRecoveryAsync(
+            string rawPacket,
+            string sourceEndpoint,
+            string reason)
+        {
+            bool isSaved = false;
+
+            while (!isSaved)
+            {
+                try
+                {
+                    await telemetryRepository.SaveErrorPacketAsync(
+                        rawPacket,
+                        sourceEndpoint,
+                        reason);
+
+                    isSaved = true;
+                }
+                catch (DatabaseUnavailableException)
+                {
+                    await Task.Delay(
+                        DatabaseRetryDelayMilliseconds);
+                }
+            }
         }
     }
 }
