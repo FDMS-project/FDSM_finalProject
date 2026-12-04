@@ -14,7 +14,6 @@
     <ProjectReference Include="..\FDMS.Common\FDMS.Common.csproj" />
     <ProjectReference Include="..\FDMS.GroundTerminal.Core\FDMS.GroundTerminal.Core.csproj" />
     <ProjectReference Include="..\FDMS.Transmitter.Core\FDMS.Transmitter.Core.csproj" />
-    <ProjectReference Include="..\FDMS.GroundTerminal.Data\FDMS.GroundTerminal.Data.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -5,5 +5,4 @@
   <Project Path="FDMS.Tests/FDMS.Tests.csproj" Id="0219d905-27cd-4071-8a51-3466c698b845" />
   <Project Path="FDMS.Transmitter.App/FDMS.Transmitter.App.csproj" Id="dfc16a93-37cb-4701-bb6e-5b504f866bdf" />
   <Project Path="FDMS.Transmitter.Core/FDMS.Transmitter.Core.csproj" Id="bc1555b1-d4f1-4df8-9534-6b6a866c6e81" />
-  <Project Path="FDMS.GroundTerminal.Data/FDMS.GroundTerminal.Data.csproj" Id="e7a3c912-b4d5-4f8e-9a1b-2c3d4e5f6a7b" />
 </Solution>
