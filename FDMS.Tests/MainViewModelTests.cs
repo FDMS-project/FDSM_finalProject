@@ -5,8 +5,7 @@
  * FIRST VERSION : 2026-12-03
  * DESCRIPTION   :
  *   Unit tests for the ground terminal screen logic in MainViewModel. They run
- *   without opening a window, using the in-memory repository and a fake
- *   "Save as" dialog (M1 section 2.3).
+ *   without opening a window, using the in-memory repository and a fake "Save as".
  */
 
 using FDMS.Common;
