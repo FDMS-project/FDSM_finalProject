@@ -297,6 +297,102 @@ namespace FDMS.Tests
                 statistics.BadPackets);
         }
 
+        // Tests that an unexpected error does not stop processing later packets
+        [TestMethod]
+        public async Task ProcessPackets_UnexpectedError_ContinuesWithNextPacket()
+        {
+            FailingPacketRepository repository =
+                new FailingPacketRepository();
+
+            SessionStatistics statistics =
+                new SessionStatistics();
+
+            Channel<ReceivedTelemetry> channel =
+                Channel.CreateUnbounded<ReceivedTelemetry>();
+
+            TelemetryProcessor processor =
+                new TelemetryProcessor(
+                    repository,
+                    statistics,
+                    channel);
+
+            string data =
+                "2026-12-03,12:00:00,0.1,0.2,0.3,100,1124.106079,0.022695,0.001006";
+
+            TelemetryPacket firstPacket =
+                new TelemetryPacket(
+                    "C-CHEW",
+                    1,
+                    data,
+                    374);
+
+            TelemetryPacket secondPacket =
+                new TelemetryPacket(
+                    "C-CHEW",
+                    2,
+                    data,
+                    374);
+
+            ReceivedTelemetry firstReceived =
+                new ReceivedTelemetry(
+                    "C-CHEW;1;" + data + ";374",
+                    firstPacket,
+                    "127.0.0.1:5000",
+                    string.Empty);
+
+            ReceivedTelemetry secondReceived =
+                new ReceivedTelemetry(
+                    "C-CHEW;2;" + data + ";374",
+                    secondPacket,
+                    "127.0.0.1:5000",
+                    string.Empty);
+
+            await channel.Writer.WriteAsync(
+                firstReceived);
+
+            await channel.Writer.WriteAsync(
+                secondReceived);
+
+            channel.Writer.Complete();
+
+            await processor.ProcessPacketsAsync();
+
+            Assert.AreEqual(
+                2,
+                repository.SaveAttemptCount);
+
+            Assert.AreEqual(
+                1,
+                repository.TelemetrySaveCount);
+
+            Assert.AreEqual(
+                (uint)2,
+                repository.SavedSequenceNumber);
+
+            Assert.AreEqual(
+                2,
+                statistics.ReceivedPackets);
+
+            Assert.AreEqual(
+                1,
+                statistics.GoodPackets);
+
+            Assert.AreEqual(
+                0,
+                statistics.BadPackets);
+
+            bool found =
+                statistics.TryGetLastPacketNumber(
+                    "C-CHEW",
+                    out uint sequenceNumber);
+
+            Assert.IsTrue(found);
+
+            Assert.AreEqual(
+                (uint)2,
+                sequenceNumber);
+        }
+
         // Simple fake repository used only by these unit tests
         private class FakeTelemetryRepository : ITelemetryRepository
         {
@@ -416,6 +512,72 @@ namespace FDMS.Tests
                 }
 
                 TelemetrySaveCount++;
+
+                return Task.CompletedTask;
+            }
+
+            public Task SaveErrorPacketAsync(
+                string rawPacket,
+                string sourceEndpoint,
+                string reason)
+            {
+                return Task.CompletedTask;
+            }
+
+            public Task<List<TelemetryRow>> SearchAsync(
+                SearchCriteria criteria)
+            {
+                List<TelemetryRow> results =
+                    new List<TelemetryRow>();
+
+                return Task.FromResult(results);
+            }
+
+            public Task<List<string>> GetTailNumbersAsync()
+            {
+                List<string> tailNumbers =
+                    new List<string>();
+
+                return Task.FromResult(tailNumbers);
+            }
+        }
+
+        // Fake repository that fails the first packet with an unexpected error
+        private class FailingPacketRepository : ITelemetryRepository
+        {
+            public int SaveAttemptCount
+            {
+                get;
+                private set;
+            }
+
+            public int TelemetrySaveCount
+            {
+                get;
+                private set;
+            }
+
+            public uint SavedSequenceNumber
+            {
+                get;
+                private set;
+            }
+
+            public Task SaveTelemetryAsync(
+                string tailNumber,
+                uint sequenceNumber,
+                TelemetryRecord record)
+            {
+                SaveAttemptCount++;
+
+                if (sequenceNumber == 1)
+                {
+                    throw new Exception(
+                        "Unexpected database error");
+                }
+
+                TelemetrySaveCount++;
+                SavedSequenceNumber = sequenceNumber;
 
                 return Task.CompletedTask;
             }
