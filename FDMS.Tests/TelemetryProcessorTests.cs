@@ -45,7 +45,8 @@ namespace FDMS.Tests
                     "127.0.0.1:5000",
                     string.Empty);
 
-            bool eventRaised = false;
+            bool eventRaised =
+                false;
 
             processor.TelemetryProcessed +=
                 (processedPacket, processedRecord) =>
@@ -88,18 +89,23 @@ namespace FDMS.Tests
                 0,
                 statistics.BadPackets);
 
+            Assert.IsTrue(
+                statistics.IsDatabaseConnected);
+
             bool found =
                 statistics.TryGetLastPacketNumber(
                     "C-CHEW",
                     out uint sequenceNumber);
 
-            Assert.IsTrue(found);
+            Assert.IsTrue(
+                found);
 
             Assert.AreEqual(
                 (uint)1,
                 sequenceNumber);
 
-            Assert.IsTrue(eventRaised);
+            Assert.IsTrue(
+                eventRaised);
         }
 
         // Tests that an invalid packet is saved as an error
@@ -166,6 +172,9 @@ namespace FDMS.Tests
             Assert.AreEqual(
                 1,
                 statistics.BadPackets);
+
+            Assert.IsTrue(
+                statistics.IsDatabaseConnected);
         }
 
         // Tests that unreadable telemetry data is saved as an error
@@ -231,6 +240,9 @@ namespace FDMS.Tests
             Assert.AreEqual(
                 1,
                 statistics.BadPackets);
+
+            Assert.IsTrue(
+                statistics.IsDatabaseConnected);
         }
 
         // Tests that a packet is saved after a temporary database failure
@@ -295,6 +307,10 @@ namespace FDMS.Tests
             Assert.AreEqual(
                 0,
                 statistics.BadPackets);
+
+            // Database should show connected again after recovery
+            Assert.IsTrue(
+                statistics.IsDatabaseConnected);
         }
 
         // Tests that an unexpected error does not stop processing later packets
@@ -390,14 +406,15 @@ namespace FDMS.Tests
                     "C-CHEW",
                     out uint sequenceNumber);
 
-            Assert.IsTrue(found);
+            Assert.IsTrue(
+                found);
 
             Assert.AreEqual(
                 (uint)2,
                 sequenceNumber);
         }
 
-        // Tests that processing can stop when the database remains unavailable
+        // Tests that database status becomes disconnected when the database remains unavailable
         [TestMethod]
         public async Task ProcessPackets_DatabaseStaysUnavailable_CanBeCancelled()
         {
@@ -443,7 +460,8 @@ namespace FDMS.Tests
                 processor.ProcessPacketsAsync(
                     cancellationTokenSource.Token);
 
-            await Task.Delay(100);
+            await Task.Delay(
+                100);
 
             cancellationTokenSource.Cancel();
 
@@ -463,6 +481,10 @@ namespace FDMS.Tests
 
             Assert.IsTrue(
                 repository.SaveAttemptCount >= 1);
+
+            // Database must show disconnected while it remains unavailable
+            Assert.IsFalse(
+                statistics.IsDatabaseConnected);
         }
 
         // Simple fake repository used only by these unit tests
@@ -517,8 +539,11 @@ namespace FDMS.Tests
             {
                 TelemetrySaveCount++;
 
-                SavedTailNumber = tailNumber;
-                SavedSequenceNumber = sequenceNumber;
+                SavedTailNumber =
+                    tailNumber;
+
+                SavedSequenceNumber =
+                    sequenceNumber;
 
                 return Task.CompletedTask;
             }
@@ -530,9 +555,14 @@ namespace FDMS.Tests
             {
                 ErrorSaveCount++;
 
-                SavedRawPacket = rawPacket;
-                SavedSourceEndpoint = sourceEndpoint;
-                SavedErrorReason = reason;
+                SavedRawPacket =
+                    rawPacket;
+
+                SavedSourceEndpoint =
+                    sourceEndpoint;
+
+                SavedErrorReason =
+                    reason;
 
                 return Task.CompletedTask;
             }
@@ -543,7 +573,8 @@ namespace FDMS.Tests
                 List<TelemetryRow> results =
                     new List<TelemetryRow>();
 
-                return Task.FromResult(results);
+                return Task.FromResult(
+                    results);
             }
 
             public Task<List<string>> GetTailNumbersAsync()
@@ -551,7 +582,8 @@ namespace FDMS.Tests
                 List<string> tailNumbers =
                     new List<string>();
 
-                return Task.FromResult(tailNumbers);
+                return Task.FromResult(
+                    tailNumbers);
             }
         }
 
@@ -602,7 +634,8 @@ namespace FDMS.Tests
                 List<TelemetryRow> results =
                     new List<TelemetryRow>();
 
-                return Task.FromResult(results);
+                return Task.FromResult(
+                    results);
             }
 
             public Task<List<string>> GetTailNumbersAsync()
@@ -610,7 +643,8 @@ namespace FDMS.Tests
                 List<string> tailNumbers =
                     new List<string>();
 
-                return Task.FromResult(tailNumbers);
+                return Task.FromResult(
+                    tailNumbers);
             }
         }
 
@@ -655,7 +689,9 @@ namespace FDMS.Tests
                 }
 
                 TelemetrySaveCount++;
-                SavedSequenceNumber = sequenceNumber;
+
+                SavedSequenceNumber =
+                    sequenceNumber;
 
                 return Task.CompletedTask;
             }
@@ -676,7 +712,8 @@ namespace FDMS.Tests
                 List<TelemetryRow> results =
                     new List<TelemetryRow>();
 
-                return Task.FromResult(results);
+                return Task.FromResult(
+                    results);
             }
 
             public Task<List<string>> GetTailNumbersAsync()
@@ -684,7 +721,8 @@ namespace FDMS.Tests
                 List<string> tailNumbers =
                     new List<string>();
 
-                return Task.FromResult(tailNumbers);
+                return Task.FromResult(
+                    tailNumbers);
             }
         }
 
@@ -723,7 +761,8 @@ namespace FDMS.Tests
                 List<TelemetryRow> results =
                     new List<TelemetryRow>();
 
-                return Task.FromResult(results);
+                return Task.FromResult(
+                    results);
             }
 
             public Task<List<string>> GetTailNumbersAsync()
@@ -731,7 +770,8 @@ namespace FDMS.Tests
                 List<string> tailNumbers =
                     new List<string>();
 
-                return Task.FromResult(tailNumbers);
+                return Task.FromResult(
+                    tailNumbers);
             }
         }
     }

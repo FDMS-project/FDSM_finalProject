@@ -25,9 +25,14 @@ namespace FDMS.GroundTerminal.Core
             SessionStatistics sessionStatistics,
             Channel<ReceivedTelemetry> packetChannel)
         {
-            this.telemetryRepository = telemetryRepository;
-            this.sessionStatistics = sessionStatistics;
-            this.packetChannel = packetChannel;
+            this.telemetryRepository =
+                telemetryRepository;
+
+            this.sessionStatistics =
+                sessionStatistics;
+
+            this.packetChannel =
+                packetChannel;
         }
 
         // Processes telemetry messages from the packet channel
@@ -110,7 +115,8 @@ namespace FDMS.GroundTerminal.Core
                             receivedTelemetry.Packet.Data,
                             out TelemetryRecord? record);
 
-                    if (isDataValid && record != null)
+                    if (isDataValid &&
+                        record != null)
                     {
                         bool isSaved =
                             await TrySaveTelemetryAsync(
@@ -218,10 +224,16 @@ namespace FDMS.GroundTerminal.Core
                         sequenceNumber,
                         record);
 
+                    sessionStatistics.SetDatabaseConnected(
+                        true);
+
                     return true;
                 }
                 catch (DatabaseUnavailableException)
                 {
+                    sessionStatistics.SetDatabaseConnected(
+                        false);
+
                     if (attempt < MaximumDatabaseRetryAttempts)
                     {
                         await Task.Delay(
@@ -252,10 +264,16 @@ namespace FDMS.GroundTerminal.Core
                         sourceEndpoint,
                         reason);
 
+                    sessionStatistics.SetDatabaseConnected(
+                        true);
+
                     return true;
                 }
                 catch (DatabaseUnavailableException)
                 {
+                    sessionStatistics.SetDatabaseConnected(
+                        false);
+
                     if (attempt < MaximumDatabaseRetryAttempts)
                     {
                         await Task.Delay(
