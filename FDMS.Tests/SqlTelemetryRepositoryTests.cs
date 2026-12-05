@@ -291,18 +291,26 @@ namespace FDMS.Tests
             SqlTelemetryRepository repo = new SqlTelemetryRepository(TestConnStr);
             repo.StoredAtOverride = RollbackStoredAt;
 
-            bool exceptionThrown = false;
+            bool sqlExceptionThrown = false;
+            bool databaseUnavailableThrown = false;
 
             try
             {
                 await repo.SaveTelemetryAsync("TC2ROLL", 1, MakeRecord());
             }
+            catch (SqlException)
+            {
+                sqlExceptionThrown = true;
+            }
             catch (DatabaseUnavailableException)
             {
-                exceptionThrown = true;
+                databaseUnavailableThrown = true;
             }
 
-            Assert.IsTrue(exceptionThrown, "Expected DatabaseUnavailableException after repeated constraint violations.");
+            // A constraint violation is permanent, so it must not be reported as "database unavailable"
+            // (that would make the processor retry it forever)
+            Assert.IsTrue(sqlExceptionThrown, "Expected the constraint violation SqlException to be thrown as-is.");
+            Assert.IsFalse(databaseUnavailableThrown, "A constraint violation must not become DatabaseUnavailableException.");
 
             // The transaction must have rolled back — no GForce row for this StoredAt
             int gforceCount = await CountRowsAsync(
@@ -375,6 +383,9 @@ namespace FDMS.Tests
             SqlTelemetryRepository repo = new SqlTelemetryRepository(TestConnStr);
 
             string longTailNumber = "TOOLONGTAIL1"; // 12 characters
+            string expectedPacketText =
+                "TOOLONGTAIL1;1;2026-12-03, 12:00:00, 0.100000, 0.200000, 0.300000, " +
+                "100.000000, 1124.106079, 0.022695, 0.001006";
 
             DateTime before = DateTime.Now.AddSeconds(-1);
 
@@ -382,10 +393,10 @@ namespace FDMS.Tests
 
             DateTime after = DateTime.Now.AddSeconds(1);
 
-            // Nothing in the data tables
-            int gforceCount = await CountRowsAsync("GForceParameters", "TC1SAVE", before, after);
+            // Nothing in the data tables (the tail column only holds 10 characters, so check the first 10)
+            int gforceCount = await CountRowsAsync("GForceParameters", longTailNumber.Substring(0, 10), before, after);
 
-            // Something in ErrorPackets (RawPacket contains the long tail number)
+            // One ErrorPackets row holding the packet text rebuilt from the parsed values
             int errorCount = 0;
 
             using (SqlConnection conn = new SqlConnection(TestConnStr))
@@ -399,7 +410,7 @@ namespace FDMS.Tests
                 using (SqlCommand cmd = new SqlCommand(sql, conn))
                 {
                     cmd.Parameters.Add(
-                        new SqlParameter("@RawPacket", SqlDbType.NVarChar, -1) { Value = longTailNumber });
+                        new SqlParameter("@RawPacket", SqlDbType.NVarChar, -1) { Value = expectedPacketText });
                     cmd.Parameters.Add(
                         new SqlParameter("@From", SqlDbType.DateTime2) { Value = before });
                     cmd.Parameters.Add(
@@ -467,6 +478,75 @@ namespace FDMS.Tests
                     storedAt >= utcBefore && storedAt <= utcAfter,
                     "StoredAt matches UTC time — DateTime.UtcNow may have been used instead of DateTime.Now.");
             }
+        }
+
+        // Verifies a retried packet whose earlier save committed (but whose reply was lost) is not saved twice
+        [TestMethod]
+        public async Task SaveTelemetryAsync_RetryAfterLostCommit_DoesNotDuplicateRows()
+        {
+            DateTime firstStoredAt = new DateTime(2026, 2, 2, 8, 30, 0);
+
+            // Simulate the earlier attempt that committed before the connection dropped
+            SqlTelemetryRepository earlierAttempt = new SqlTelemetryRepository(TestConnStr);
+            earlierAttempt.StoredAtOverride = firstStoredAt;
+            await earlierAttempt.SaveTelemetryAsync("TC8DUP", 1, MakeRecord());
+
+            // The repository remembers the StoredAt from the save that ended in DatabaseUnavailableException
+            SqlTelemetryRepository repo = new SqlTelemetryRepository(TestConnStr);
+            repo.SetPendingStoredAt("TC8DUP", 1, firstStoredAt);
+
+            // The processor retries the same packet: it must succeed without inserting a second copy
+            await repo.SaveTelemetryAsync("TC8DUP", 1, MakeRecord());
+
+            int gforceCount = await CountRowsAsync(
+                "GForceParameters", "TC8DUP", firstStoredAt.AddSeconds(-1), firstStoredAt.AddSeconds(1));
+            int attitudeCount = await CountRowsAsync(
+                "AttitudeParameters", "TC8DUP", firstStoredAt.AddSeconds(-1), firstStoredAt.AddSeconds(1));
+            int allGforceCount = await CountRowsAsync(
+                "GForceParameters", "TC8DUP", DateTime.MinValue.AddYears(1), DateTime.MaxValue.AddYears(-1));
+
+            Assert.AreEqual(1, gforceCount);
+            Assert.AreEqual(1, attitudeCount);
+            Assert.AreEqual(1, allGforceCount, "The retry must not insert a second row with a new StoredAt.");
+        }
+
+        // Verifies a pending StoredAt is forgotten once the save succeeds, so a later replay is stored as new
+        [TestMethod]
+        public async Task SaveTelemetryAsync_AfterResumedSave_NextSaveUsesNewStoredAt()
+        {
+            DateTime firstStoredAt = new DateTime(2026, 3, 3, 9, 0, 0);
+
+            SqlTelemetryRepository repo = new SqlTelemetryRepository(TestConnStr);
+            repo.SetPendingStoredAt("TC9RPLY", 1, firstStoredAt);
+
+            // Resumed save: nothing was committed earlier, so it inserts with the remembered StoredAt
+            await repo.SaveTelemetryAsync("TC9RPLY", 1, MakeRecord());
+
+            DateTime before = DateTime.Now.AddSeconds(-1);
+
+            // Same packet sent again later (e.g. the flight replayed): stored as a new row
+            await repo.SaveTelemetryAsync("TC9RPLY", 1, MakeRecord());
+
+            DateTime after = DateTime.Now.AddSeconds(1);
+
+            int firstCount = await CountRowsAsync(
+                "GForceParameters", "TC9RPLY", firstStoredAt.AddSeconds(-1), firstStoredAt.AddSeconds(1));
+            int replayCount = await CountRowsAsync("GForceParameters", "TC9RPLY", before, after);
+
+            Assert.AreEqual(1, firstCount);
+            Assert.AreEqual(1, replayCount);
+        }
+
+        // Verifies the rebuilt packet text uses the packet layout with invariant number formatting
+        [TestMethod]
+        public void BuildPacketText_UsesPacketLayout()
+        {
+            string text = SqlTelemetryRepository.BuildPacketText("C-CHEW", 42, MakeRecord());
+
+            Assert.AreEqual(
+                "C-CHEW;42;2026-12-03, 12:00:00, 0.100000, 0.200000, 0.300000, " +
+                "100.000000, 1124.106079, 0.022695, 0.001006",
+                text);
         }
 
         // Verifies a connection error causes exactly 3 attempts then throws DatabaseUnavailableException
@@ -550,6 +630,72 @@ namespace FDMS.Tests
             Assert.AreEqual((uint)2, testRows[1].PacketSequence);
             Assert.AreEqual(4.0, testRows[1].AccelX, 0.0001);
             Assert.AreEqual(600.0, testRows[1].Altitude, 0.001);
+        }
+
+        // Verifies rows from the same telemetry second come back in the order they were saved
+        [TestMethod]
+        public async Task SearchAsync_SameSecondRows_ReturnedInSavedOrder()
+        {
+            SqlTelemetryRepository repo = new SqlTelemetryRepository(TestConnStr);
+
+            DateTime firstStoredAt = new DateTime(2026, 4, 4, 10, 0, 0);
+            TelemetryRecord record = new TelemetryRecord(
+                new DateOnly(2026, 11, 5), new TimeOnly(9, 40, 57),
+                1.0, 2.0, 3.0, 100.0, 500.0, 1.0, 2.0);
+
+            // Insert physically in reverse, giving each packet the StoredAt it would have had in order
+            for (uint sequence = 5; sequence >= 1; sequence--)
+            {
+                repo.StoredAtOverride = firstStoredAt.AddMilliseconds(sequence * 10);
+                await repo.SaveTelemetryAsync("TC10ORD", sequence, record);
+            }
+
+            SearchCriteria criteria = new SearchCriteria(
+                "TC10ORD",
+                new DateTime(2026, 11, 5, 9, 40, 57),
+                new DateTime(2026, 11, 5, 9, 40, 57),
+                string.Empty);
+
+            List<TelemetryRow> results = await repo.SearchAsync(criteria);
+
+            Assert.AreEqual(5, results.Count);
+
+            for (int index = 0; index < results.Count; index++)
+            {
+                Assert.AreEqual((uint)(index + 1), results[index].PacketSequence, "Rows from the same second are out of order.");
+            }
+        }
+
+        // Verifies a search returns at most 100 rows, and that they are the oldest ones
+        [TestMethod]
+        public async Task SearchAsync_MoreThan100Matches_ReturnsOldest100()
+        {
+            SqlTelemetryRepository repo = new SqlTelemetryRepository(TestConnStr);
+
+            DateTime firstTime = new DateTime(2026, 11, 6, 8, 0, 0);
+            int rowsToSave = SqlTelemetryRepository.SearchResultLimit + 5;
+
+            for (int index = 0; index < rowsToSave; index++)
+            {
+                DateTime telemetryTime = firstTime.AddSeconds(index);
+                TelemetryRecord record = new TelemetryRecord(
+                    DateOnly.FromDateTime(telemetryTime), TimeOnly.FromDateTime(telemetryTime),
+                    1.0, 2.0, 3.0, 100.0, 500.0, 1.0, 2.0);
+
+                await repo.SaveTelemetryAsync("TC11LIM", (uint)(index + 1), record);
+            }
+
+            SearchCriteria criteria = new SearchCriteria(
+                "TC11LIM",
+                firstTime,
+                firstTime.AddSeconds(rowsToSave),
+                string.Empty);
+
+            List<TelemetryRow> results = await repo.SearchAsync(criteria);
+
+            Assert.AreEqual(100, results.Count, "Search must return at most 100 rows.");
+            Assert.AreEqual((uint)1, results[0].PacketSequence, "The oldest row must come first.");
+            Assert.AreEqual((uint)100, results[99].PacketSequence, "The last row must be the 100th oldest.");
         }
     }
 }
