@@ -173,8 +173,6 @@ namespace FDMS.Transmitter.App
             catch (FileNotFoundException)
             {
                 StatusText = "File not found.";
-                UpdateButtons();
-                return;
             }
 
             if (source != null)
@@ -240,6 +238,7 @@ namespace FDMS.Transmitter.App
                 try
                 {
                     await service.StartAsync(IpAddress.Trim(), port);
+                    StatusText = service.StatusText;
                 }
                 catch (Exception ex)
                 {
@@ -248,7 +247,6 @@ namespace FDMS.Transmitter.App
                 }
 
                 isSending = false;
-                StatusText = service.StatusText;
                 UpdateCounters();
                 UpdateButtons();
             }

@@ -1,6 +1,11 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+﻿/*
+ * FILE          : ITelemetrySource.cs
+ * PROJECT       : Flight Data Management System (FDMS)
+ * PROGRAMMER    : Che-Ping Chien
+ * FIRST VERSION : 2026-12-03
+ * DESCRIPTION   :
+ *   Interface for anything that supplies telemetry lines to the transmitter.
+ */
 
 namespace FDMS.Transmitter.Core
 {

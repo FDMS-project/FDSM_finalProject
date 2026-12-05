@@ -136,7 +136,7 @@ namespace FDMS.Transmitter.Core
                             isFlightInProgress = true;
                         }
 
-                        statusText = "Connected - sending 1 packet per second";
+                        statusText = $"Connected - sending a packet every {SEND_INTERVAL_SECONDS} seconds";
                         timer = new PeriodicTimer(TimeSpan.FromSeconds(SEND_INTERVAL_SECONDS));
 
                         try
