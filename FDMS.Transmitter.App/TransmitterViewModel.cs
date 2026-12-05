@@ -17,7 +17,10 @@ namespace FDMS.Transmitter.App
     public class TransmitterViewModel : INotifyPropertyChanged
     {
         // How many sent packets to keep in the Last packets sent list
-        private const int MaxRecentPackets = 10;
+        private const int MAX_RECENT_PACKETS = 10;
+
+        // Tail number column is VARCHAR(10) in the database
+        private const int MAX_TAIL_NUMBER_LENGTH = 10;
 
         // The service that does the actual sending
         private readonly TransmissionService service;
@@ -161,7 +164,7 @@ namespace FDMS.Transmitter.App
             TailNumber = "-";
             TotalLines = 0;
 
-            FileTelemetrySource source;
+            FileTelemetrySource? source = null;
 
             try
             {
@@ -174,26 +177,35 @@ namespace FDMS.Transmitter.App
                 return;
             }
 
-            if (!source.TryCountLines(out int lineCount))
+            if (source != null)
             {
-                StatusText = "Cannot read the file.";
-            }
-            else if (lineCount == 0)
-            {
-                StatusText = "The file is empty - nothing to send.";
-            }
-            else
-            {
-                service.LoadSource(source);
+                string tail = source.TailNumber;
 
-                TailNumber = source.TailNumber;
-                TotalLines = lineCount;
-                ResetCounters();
-                recentPacketList.Clear();
-                RecentPacketsText = string.Empty;
+                if (tail.Length == 0 || tail.Length > MAX_TAIL_NUMBER_LENGTH || tail.Contains(';'))
+                {
+                    StatusText = $"Tail number from file name must be 1 to {MAX_TAIL_NUMBER_LENGTH} characters with no ';'.";
+                }
+                else if (!source.TryCountLines(out int lineCount))
+                {
+                    StatusText = "Cannot read the file.";
+                }
+                else if (lineCount == 0)
+                {
+                    StatusText = "The file is empty - nothing to send.";
+                }
+                else
+                {
+                    service.LoadSource(source);
 
-                isFileLoaded = true;
-                StatusText = "Ready - press Start";
+                    TailNumber = tail;
+                    TotalLines = lineCount;
+                    ResetCounters();
+                    recentPacketList.Clear();
+                    RecentPacketsText = string.Empty;
+
+                    isFileLoaded = true;
+                    StatusText = "Ready - press Start";
+                }
             }
 
             UpdateButtons();
@@ -209,36 +221,37 @@ namespace FDMS.Transmitter.App
         //
         private async void Start()
         {
+            bool isPortValid = int.TryParse(PortText, out int port) && port >= 1 && port <= 65535;
+
             if (string.IsNullOrWhiteSpace(IpAddress))
             {
                 StatusText = "Please enter the ground terminal IP address.";
-                return;
             }
-
-            if (!int.TryParse(PortText, out int port) || port < 1 || port > 65535)
+            else if (!isPortValid)
             {
                 StatusText = "Port must be a number between 1 and 65535.";
-                return;
             }
-
-            isSending = true;
-            UpdateButtons();
-            StatusText = $"Connecting to {IpAddress}:{port}...";
-
-            try
+            else
             {
-                await service.StartAsync(IpAddress.Trim(), port);
-            }
-            catch (Exception ex)
-            {
-                // Safety net so an unexpected error never crashes the window
-                StatusText = $"Error: {ex.Message}";
-            }
+                isSending = true;
+                UpdateButtons();
+                StatusText = $"Connecting to {IpAddress}:{port}...";
 
-            isSending = false;
-            StatusText = service.StatusText;
-            UpdateCounters();
-            UpdateButtons();
+                try
+                {
+                    await service.StartAsync(IpAddress.Trim(), port);
+                }
+                catch (Exception ex)
+                {
+                    // Safety net so an unexpected error never crashes the window
+                    StatusText = $"Error: {ex.Message}";
+                }
+
+                isSending = false;
+                StatusText = service.StatusText;
+                UpdateCounters();
+                UpdateButtons();
+            }
         }
 
         //
@@ -263,7 +276,7 @@ namespace FDMS.Transmitter.App
         {
             recentPacketList.Insert(0, packet);
 
-            if (recentPacketList.Count > MaxRecentPackets)
+            if (recentPacketList.Count > MAX_RECENT_PACKETS)
             {
                 recentPacketList.RemoveAt(recentPacketList.Count - 1);
             }
