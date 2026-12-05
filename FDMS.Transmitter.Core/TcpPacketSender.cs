@@ -15,7 +15,7 @@ namespace FDMS.Transmitter.Core
     public class TcpPacketSender : IPacketSender
     {
         // Connection timeout for 5 sec
-        private const int ConnectTimeoutSeconds = 5;
+        private const int CONNECT_TIMEOUT_SECONDS = 5;
 
         // Private fields for the TCP connection 
         private TcpClient? client = null;
@@ -40,7 +40,7 @@ namespace FDMS.Transmitter.Core
 
             try
             {
-                await client.ConnectAsync(ipAddress, port).WaitAsync(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
+                await client.ConnectAsync(ipAddress, port).WaitAsync(TimeSpan.FromSeconds(CONNECT_TIMEOUT_SECONDS));
             }
             catch (SocketException ex)
             {

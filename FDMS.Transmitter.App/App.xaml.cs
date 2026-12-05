@@ -1,4 +1,12 @@
-﻿using FDMS.Transmitter.Core;
+﻿/*
+ * FILE          : App.xaml.cs
+ * PROJECT       : Flight Data Management System (FDMS)
+ * PROGRAMMER    : Che-Ping Chien
+ * FIRST VERSION : 2026-12-04
+ * DESCRIPTION   :
+ *   Start-up of the transmitter app. Reads the settings, creates the objects and connects them together and opens the window.
+ */
+using FDMS.Transmitter.Core;
 using System.IO;
 using System.Windows;
 
@@ -28,6 +36,12 @@ namespace FDMS.Transmitter.App
 
             MainWindow window = new MainWindow();
             window.DataContext = viewModel;
+
+            if (!string.IsNullOrEmpty(settings.LoadWarning))
+            {
+                viewModel.StatusText = settings.LoadWarning;
+            }
+
             window.Show();
         }
     }

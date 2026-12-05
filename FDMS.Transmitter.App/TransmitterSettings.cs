@@ -1,4 +1,12 @@
-﻿using System.IO;
+﻿/*
+ * FILE          : TransmitterSettings.cs
+ * PROJECT       : Flight Data Management System (FDMS)
+ * PROGRAMMER    : Che-Ping Chien
+ * FIRST VERSION : 2026-12-04
+ * DESCRIPTION   :
+ *   Holds the transmitter settings from appsettings.json: the default ground with terminal IP and port, and the fault-injection setting
+ */
+using System.IO;
 using System.Text.Json;
 
 namespace FDMS.Transmitter.App
@@ -11,6 +19,13 @@ namespace FDMS.Transmitter.App
         public int FaultInjectionEveryN { get; set; } = 0;
 
         public string LoadWarning { get; set; } = string.Empty;
+
+        //
+        // FUNCTION    : Load
+        // DESCRIPTION : Reads the settings from appsettings.json. If the file is missing or cannot be read, will use the default value, and LoadWarning explains why so the window can show it.
+        // PARAMETERS  : string path - full path of appsettings.json
+        // RETURNS     : TransmitterSettings - the loaded or default settings
+        //
         public static TransmitterSettings Load(string path)
         {
             TransmitterSettings settings = new TransmitterSettings();
@@ -29,11 +44,11 @@ namespace FDMS.Transmitter.App
                 }
                 catch (JsonException)
                 {
-                    // Badly written file: keep the default settings
+                    settings.LoadWarning = "appsettings.json is not valid, using default settings.";
                 }
                 catch (IOException)
                 {
-                    // File could not be read: keep the default settings
+                    settings.LoadWarning = "appsettings.json could not be rea, using default settings.";
                 }
             }
 
