@@ -35,6 +35,7 @@ namespace FDMS.Transmitter.Core
 
             client = new TcpClient();
 
+            // Send small packets immediately instead of waiting to group them
             client.NoDelay = true;
 
             try
