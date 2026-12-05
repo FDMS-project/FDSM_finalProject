@@ -417,7 +417,7 @@ namespace FDMS.GroundTerminal.App.ViewModels
             GoodPackets = statistics.GoodPackets;
             BadPackets = statistics.BadPackets;
 
-            bool isConnectedNow = true;
+            bool isConnectedNow = statistics.IsDatabaseConnected;
 
             if (isConnectedNow != isDatabaseConnected)
             {
