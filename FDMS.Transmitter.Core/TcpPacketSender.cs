@@ -12,7 +12,7 @@ using System.Text;
 
 namespace FDMS.Transmitter.Core
 {
-    public class TCPPacketSender : IPacketSender
+    public class TcpPacketSender : IPacketSender
     {
         // Connection timeout for 5 sec
         private const int ConnectTimeoutSeconds = 5;
