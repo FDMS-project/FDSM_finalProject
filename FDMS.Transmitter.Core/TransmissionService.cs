@@ -34,7 +34,8 @@ namespace FDMS.Transmitter.Core
         private bool isFlightInProgress = false;
         private bool isRunning = false;
         private string statusText = "Disconnected";
-
+        private const int SEND_INTERVAL_SECONDS = 1;
+        private bool isStopRequested = false;
         // Events to tell the screen when packet is sent
         public event Action<string>? PacketSent;
 
@@ -97,52 +98,71 @@ namespace FDMS.Transmitter.Core
                 throw new InvalidOperationException("No telemetry file has been loaded.");
             }
 
-            if (IsRunning)
+            if (!isRunning)
             {
-                return;
-            }
+                isRunning = true;
+                isStopRequested = false;
+                statusText = "Connecting...";
 
-            isRunning = true;
 
-            try
-            {
-                await sender.ConnectAsync(ipAddress, port);
-            }
-            catch (IOException)
-            {
-                isRunning = false;
-                statusText = "Disconnected - could not reach the GT";
-                return;
-            }
-            if (!isFlightInProgress)
-            {
-                ResetFlight();
-                lineEnumerator = source.ReadLines().GetEnumerator();
-                isFlightInProgress = true;
-            }
-
-            statusText = "Connected - sending 1 packet per second";
-
-            timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-
-            try
-            {
-                bool keepSending = true;
-
-                while (keepSending && await timer.WaitForNextTickAsync())
+                try
                 {
-                    keepSending = await SendNextPacketAsync();
-                }
-            }
-            finally
-            {
-                timer.Dispose();
-                timer = null;
-                isRunning = false;
+                    bool isConnected = false;
 
-                // Closes the connection; ConnectAsync can open a new one on the next Start
-                sender.Dispose();
-            }
+                    try
+                    {
+                        await sender.ConnectAsync(ipAddress, port);
+                        isConnected = true;
+                    }
+                    catch (IOException)
+                    {
+                        statusText = "Disconnected - could not reach the GT";
+                    }
+
+                    if (isConnected && isStopRequested)
+                    {
+                        isConnected = false;
+                        sender.Dispose();
+                        statusText = "Stopped";
+                    }
+
+                    if (isConnected)
+                    {
+                        // Start a new flight unless we are continuing one that was stopped mid-flight
+                        if (!isFlightInProgress)
+                        {
+                            ResetFlight();
+                            lineEnumerator = source.ReadLines().GetEnumerator();
+                            isFlightInProgress = true;
+                        }
+
+                        statusText = "Connected - sending 1 packet per second";
+                        timer = new PeriodicTimer(TimeSpan.FromSeconds(SEND_INTERVAL_SECONDS));
+
+                        try
+                        {
+                            bool keepSending = true;
+
+                            while (keepSending && await timer.WaitForNextTickAsync())
+                            {
+                                keepSending = await SendNextPacketAsync();
+                            }
+                        }
+                        finally
+                        {
+                            timer.Dispose();
+                            timer = null;
+
+                            // Closes the connection; ConnectAsync can open a new one on the next Start
+                            sender.Dispose();
+                        }
+                    }
+                }
+                finally
+                {
+                    isRunning = false;
+                }
+            }      
         }
 
         //
@@ -153,10 +173,12 @@ namespace FDMS.Transmitter.Core
         //
         public void Stop()
         {
+            isStopRequested = true;
+            statusText = "Stopped";
+
             if (timer != null)
             {
                 timer.Dispose();
-                statusText = "Stopped";
             }
         }
 
@@ -175,42 +197,46 @@ namespace FDMS.Transmitter.Core
                 try
                 {
                     pendingPacket = BuildNextPacket();
+
+                    // End of the file: the flight is finished, the next Start begins a new flight
+                    if (pendingPacket == null)
+                    {
+                        EndFlight();
+                        statusText = $"Done - {packetsSent} packets sent";
+                        keepSending = false;
+                    }
                 }
                 catch (IOException)
                 {
                     statusText = "File error - could not read the telemetry file.";
-                    return false;
-                }
+                    keepSending = false;
+                } 
+            }
 
-                // End of the file: the flight is finished, the next Start begins a new flight
-                if (pendingPacket == null)
+            if (keepSending && pendingPacket != null)
+            {
+                try
                 {
-                    EndFlight();
-                    statusText = $"Done - {packetsSent} packets sent";
-                    return false;
+                    await sender.SendAsync(pendingPacket);
+
+                    packetsSent++;
+
+                    if (PacketSent != null)
+                    {
+                        PacketSent(pendingPacket);
+                    }
+
+                    pendingPacket = null;
+                    nextSequence++;
+
+                }
+                catch (IOException)
+                {
+                    statusText = "Disconnected - ground terminal connection lost";
+                    keepSending = false;
                 }
             }
-
-            try
-            {
-                await sender.SendAsync(pendingPacket);
-            }
-            catch (IOException)
-            {
-                statusText = "Disconnected - ground terminal connection lost";
-                return false;
-            }
-
-            packetsSent++;
-
-            if (PacketSent != null)
-            {
-                PacketSent(pendingPacket);
-            }
-
-            pendingPacket = null;
-            nextSequence++;
-
+            
             return keepSending;
         }
 
@@ -218,7 +244,7 @@ namespace FDMS.Transmitter.Core
         // FUNCTION    : BuildNextPacket
         // DESCRIPTION : Reads lines until it finds a valid one, then builds the packet and invalid lines are skipped and counted, not sent.
         // PARAMETERS  : None
-        // RETURNS     : string? - the packet text, or null at the end of the file
+        // RETURNS     : string?, the packet text, or null at the end of the file
         //
         private string? BuildNextPacket()
         {
