@@ -7,7 +7,8 @@
  *   Start-up for the ground terminal. Creates every object,
  *   hands each one what it needs through its constructor (dependency
  *   injection), connects the processor's event to the screen, and starts
- *   the listener and processor in the background.
+ *   the listener and processor in the background. Uses the SQL database
+ *   when a connection string is set in user secrets.
  */
 
 using System.Net.Sockets;
@@ -19,6 +20,7 @@ using FDMS.GroundTerminal.App.Fakes;
 using FDMS.GroundTerminal.App.Services;
 using FDMS.GroundTerminal.App.ViewModels;
 using FDMS.GroundTerminal.Core;
+using Microsoft.Extensions.Configuration;
 
 namespace FDMS.GroundTerminal.App
 {
@@ -30,6 +32,8 @@ namespace FDMS.GroundTerminal.App
     {
         private const int STATISTICS_REFRESH_SECONDS = 1;
         private const string APP_TITLE = "FDMS Ground Terminal";
+        private const string USER_SECRETS_ID = "fdms-ground-terminal-data";
+        private const string CONNECTION_STRING_NAME = "FDMS";
 
         private Channel<ReceivedTelemetry>? packetChannel;
         private TelemetryListener? listener;
@@ -53,8 +57,8 @@ namespace FDMS.GroundTerminal.App
             SessionStatistics statistics = new SessionStatistics();
             IChecksumCalculator checksumCalculator = new ChecksumCalculator();
 
-            // Stand-in database
-            ITelemetryRepository repository = new InMemoryTelemetryRepository();
+            // Real database if a connection string is set, otherwise the in-memory one
+            ITelemetryRepository repository = CreateRepository();
 
             // listener and processor, and the ViewModel
             listener = new TelemetryListener(SharedSettings.DefaultPort, packetChannel, statistics, checksumCalculator);
@@ -67,7 +71,7 @@ namespace FDMS.GroundTerminal.App
                 Dispatcher.InvokeAsync(() => viewModel.AddPacket(packet, record));
             };
 
-            // Refresh the bottom bar every
+            // Refresh the bottom bar every second
             statisticsTimer = new DispatcherTimer();
             statisticsTimer.Interval = TimeSpan.FromSeconds(STATISTICS_REFRESH_SECONDS);
             statisticsTimer.Tick += (sender, args) => viewModel.RefreshStatistics();
@@ -80,6 +84,37 @@ namespace FDMS.GroundTerminal.App
             _ = Task.Run(() => processor.ProcessPacketsAsync());
             await viewModel.InitializeAsync();
             await StartListenerAsync();
+        }
+
+        /*
+         * METHOD      : CreateRepository
+         * DESCRIPTION : Reads the connection string from user secrets. If one is set,
+         *               returns Chris's SQL repository. If not, warns the user and
+         *               returns the in-memory repository so the app still runs.
+         * PARAMETERS  : none
+         * RETURNS     : ITelemetryRepository : the repository the app will use
+         */
+        private ITelemetryRepository CreateRepository()
+        {
+            ITelemetryRepository repository;
+
+            IConfiguration configuration = new ConfigurationBuilder()
+                .AddUserSecrets(USER_SECRETS_ID)
+                .Build();
+            string? connectionString = configuration.GetConnectionString(CONNECTION_STRING_NAME);
+
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                MessageBox.Show("No database connection string was found in user secrets, so data will only be kept in memory.\n\nSee the README to set it up.",
+                    APP_TITLE, MessageBoxButton.OK, MessageBoxImage.Warning);
+                repository = new InMemoryTelemetryRepository();
+            }
+            else
+            {
+                repository = new FDMS.GroundTerminal.Data.SqlTelemetryRepository(connectionString);
+            }
+
+            return repository;
         }
 
         /*
